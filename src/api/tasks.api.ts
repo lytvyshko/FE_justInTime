@@ -9,14 +9,18 @@ import type {
 interface GetTasksParams {
   search?: string;
   tab: TaskTab;
+  limit?: number;
+  cursor?: string;
 }
 
 export const getTasks = async ({
   tab,
   search,
+  limit,
+  cursor,
 }: GetTasksParams): Promise<GetTasksResponse> => {
   const response = await api.get<GetTasksResponse>('/tasks', {
-    params: { tab, search },
+    params: { tab, search, limit, cursor },
   });
 
   return response.data;

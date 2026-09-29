@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AddRounded, LabelOutlined, SearchRounded } from '@mui/icons-material';
 import {
   Box,
@@ -12,7 +12,12 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
@@ -50,6 +55,7 @@ const getTodayDate = () => {
 };
 
 const defaultTagColor = tagColors.purple;
+const tasksPageSize = 50;
 
 interface Props {
   searchInput: string;
@@ -75,12 +81,49 @@ export const Tasks = ({ searchInput, onSearchChange }: Props) => {
   const [bulkDueDate, setBulkDueDate] = useState(getTodayDate);
   const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
   const queryClient = useQueryClient();
-  const { data: tasksData } = useQuery({
+  const tasksQuery = useInfiniteQuery({
     queryKey: ['tasks', { tab: activeTab, search: searchInput }],
-    queryFn: () => getTasks({ tab: activeTab, search: searchInput }),
+    queryFn: ({ pageParam }) =>
+      getTasks({
+        tab: activeTab,
+        search: searchInput,
+        limit: tasksPageSize,
+        cursor: pageParam,
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
-  const tasks = tasksData?.tasks;
-  const taskCounts = tasksData?.counts;
+  const {
+    data: tasksData,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = tasksQuery;
+  const tasks = useMemo(
+    () => tasksData?.pages.flatMap((page) => page.tasks) ?? [],
+    [tasksData?.pages],
+  );
+  const taskCounts = tasksData?.pages[0]?.counts;
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const loadMoreElement = loadMoreRef.current;
+
+    if (!loadMoreElement) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && hasNextPage && !isFetchingNextPage) {
+          void fetchNextPage();
+        }
+      },
+      { rootMargin: '500px' },
+    );
+
+    observer.observe(loadMoreElement);
+
+    return () => observer.disconnect();
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
   const { data: tags = [] } = useQuery<Tag[]>({
     queryKey: ['tags'],
     queryFn: getTags,
@@ -465,12 +508,30 @@ export const Tasks = ({ searchInput, onSearchChange }: Props) => {
       </Menu>
 
       <TasksList
-        tasks={tasks ?? []}
+        tasks={tasks}
         selectedTaskIds={selectedTaskIds}
         onToggleSelect={handleToggleTaskSelection}
         onEdit={handleOpenEditDialog}
         onDelete={setDeletingTask}
       />
+
+      {hasNextPage && (
+        <Box
+          ref={loadMoreRef}
+          sx={{
+            alignItems: 'center',
+            display: 'flex',
+            justifyContent: 'center',
+            minHeight: 48,
+          }}
+        >
+          <Typography sx={{ color: 'text.secondary', fontSize: 12 }}>
+            {isFetchingNextPage
+              ? 'Loading more tasks...'
+              : 'Scroll to load more'}
+          </Typography>
+        </Box>
+      )}
 
       <CreateTaskDialog
         key={taskDialogKey}

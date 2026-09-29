@@ -5,6 +5,7 @@ export type TaskCounts = Record<TaskTab, number>;
 export interface GetTasksResponse {
   tasks: Task[];
   counts: TaskCounts;
+  nextCursor: string | null;
 }
 
 export interface CreateTaskInput {
